@@ -101,15 +101,47 @@ describe("fuzzy-workspace saved file alternatives", () => {
     });
   }
 
-  it("uses external and reveal openers for Ctrl+Alt-click and Alt+Shift-click", async () => {
+  it("routes Ctrl+Alt-click and Alt+Shift-click through the external service", async () => {
     const open = spyOn(external, "openExternal").and.resolveTo("");
     const show = spyOn(external, "showInFolder").and.resolveTo("");
+    const workspaceOpen = spyOn(lumine.workspace, "open").and.callThrough();
     expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
     await host.show();
     await list.selectItem(list.getItems().find((item) => item.paneItem === editor));
     expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
     expect(open).toHaveBeenCalledOnceWith(filename);
     expect(show).toHaveBeenCalledOnceWith(filename);
+    expect(workspaceOpen).not.toHaveBeenCalled();
+  });
+
+  it("uses the remaining external provider and reports when none is available", async () => {
+    await lumine.packages.deactivatePackage("open-external");
+    const item = list.getSelectedItem();
+    const retired = jasmine.createSpy("retired external opener").and.resolveTo("");
+    const current = jasmine.createSpy("current external opener").and.resolveTo("");
+    const hub = lumine.packages.serviceHub;
+    const first = hub.provide("open-external", "1.0.0", {
+      openExternal: retired,
+      showInFolder: retired,
+    });
+    const second = hub.provide("open-external", "1.0.0", {
+      openExternal: current,
+      showInFolder: current,
+    });
+    leases.add(first, second);
+
+    first.dispose();
+    await main.performFileAction(item, "external", undefined, window);
+    expect(retired).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledOnceWith(filename);
+
+    second.dispose();
+    const message = "The Open External service is not available.";
+    await expectAsync(
+      list.runAction("fuzzy-workspace:show-selected-in-folder"),
+    ).toBeRejectedWithError(message);
+    expect(list.getStatus()).toEqual({ type: "error", message });
+    expect(current).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an unsaved item's primary activation and does not pretend it has a disk path", async () => {

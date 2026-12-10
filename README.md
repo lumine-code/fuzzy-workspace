@@ -56,6 +56,7 @@ Resize the results panel by adding CSS to your `styles.css`:
 
 - `background-tips.provider`: provided to explain how to jump to an open workspace item.
 - `launcher`: consumed to choose an opener for the selected saved file.
+- `open-external`: consumed to open the selected saved file externally or reveal it in the system file manager.
 
 ## Contributing
 

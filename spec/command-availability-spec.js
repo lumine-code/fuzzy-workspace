@@ -10,7 +10,6 @@ describe("Workspace file action availability", () => {
   });
   afterEach(() => {
     if (jasmine.isSpy(fs.statSync)) fs.statSync.and.callThrough();
-    if (jasmine.isSpy(lumine.workspace.open)) lumine.workspace.open.and.callThrough();
   });
   it("uses saved file metadata in when but revalidates on execution", async () => {
     const window = lumine.workspace.getMainWindow(),
@@ -19,8 +18,13 @@ describe("Workspace file action availability", () => {
     expect(main.fileTarget(item, window).path).toBe(editor.getPath());
     expect(stat).not.toHaveBeenCalled();
     stat.and.returnValue({ isFile: () => false });
-    const open = spyOn(lumine.workspace, "open");
-    await main.performFileAction(item, "external", undefined, window);
+    const open = jasmine.createSpy("external opener").and.resolveTo("");
+    const edge = main.consumeOpenExternal({ openExternal: open });
+    try {
+      await main.performFileAction(item, "external", undefined, window);
+    } finally {
+      edge.dispose();
+    }
     expect(stat).toHaveBeenCalledWith(editor.getPath());
     expect(open).not.toHaveBeenCalled();
   });
