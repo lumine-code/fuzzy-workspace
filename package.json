@@ -48,6 +48,13 @@
       }
     }
   },
+  "consumedServices": {
+    "launcher": {
+      "versions": {
+        "^1.0.0": "consumeLauncher"
+      }
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",

@@ -49,21 +49,33 @@ describe("fuzzy-workspace saved file alternatives", () => {
 
   it("opens the chooser for the selected file in the pane captured when the list opened", async () => {
     await lumine.packages.deactivatePackage("launcher");
-    const choose = jasmine.createSpy("choose opener");
-    leases.add(
-      lumine.commands.add("lumine-workspace", {
-        "launcher:open": (event) => {
-          event.stopPropagation();
-          choose(event.detail);
-        },
-      }),
-    );
+    const choose = jasmine.createSpy("choose opener").and.resolveTo();
+    leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose }));
     lumine.workspace
       .getPanes()
       .find((candidate) => candidate !== pane)
       .activate();
     expect((await click({ altKey: true })).status).toBe("success");
     expect(choose).toHaveBeenCalledOnceWith({ path: filename, pane });
+  });
+
+  it("cleans up only the retired Launcher provider and accepts a later provider", async () => {
+    await lumine.packages.deactivatePackage("launcher");
+    const item = list.getSelectedItem();
+    const previous = jasmine.createSpy("previous launcher").and.resolveTo();
+    const next = jasmine.createSpy("next launcher").and.resolveTo();
+    const firstEdge = lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: previous });
+    leases.add(firstEdge);
+    firstEdge.dispose();
+
+    await expectAsync(
+      main.performFileAction(item, "with", undefined, window),
+    ).toBeRejectedWithError("The Launcher package is not available.");
+
+    leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: next }));
+    await main.performFileAction(item, "with", undefined, window);
+    expect(previous).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnceWith({ path: filename, pane });
   });
 
   for (const modifiers of [{ shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {

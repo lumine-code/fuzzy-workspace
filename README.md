@@ -52,6 +52,11 @@ Resize the results panel by adding CSS to your `styles.css`:
 }
 ```
 
+## Services
+
+- `background-tips.provider`: provided to explain how to jump to an open workspace item.
+- `launcher`: consumed to choose an opener for the selected saved file.
+
 ## Contributing
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!
