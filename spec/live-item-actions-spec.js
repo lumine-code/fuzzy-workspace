@@ -89,7 +89,7 @@ describe("Fuzzy Workspace live item actions", () => {
     }
   });
 
-  it("does not refresh a newer picker after an older accepted focus finishes", async () => {
+  it("does not focus the old item or refresh a newer picker after an accepted open finishes", async () => {
     const list = host.getModel();
     await list.runAction("select-list:toggle-keep-open");
     let release, entered;
@@ -97,11 +97,12 @@ describe("Fuzzy Workspace live item actions", () => {
     const started = new Promise((resolve) => (entered = resolve));
     const open = lumine.workspace.open.bind(lumine.workspace);
     spyOn(lumine.workspace, "open").and.callFake(async (...args) => {
+      const opened = await open(...args);
       if (args[0] === editor) {
         entered();
         await gate;
       }
-      return open(...args);
+      return opened;
     });
     const focusing = list.runAction("fuzzy-workspace:focus-selected-item");
     await started;
@@ -109,12 +110,57 @@ describe("Fuzzy Workspace live item actions", () => {
     await host.show();
     await list.setQuery("new session query");
     const reload = spyOn(list, "reload").and.callThrough();
+    const element = editor.getElement();
+    const targetWindow = lumine.workspace.getWindowForElement(element);
+    const show = spyOn(targetWindow, "show").and.resolveTo();
+    const focusWindow = spyOn(targetWindow, "focus").and.resolveTo();
+    const focusItem = spyOn(element, "focus");
 
     release();
     await focusing;
 
     expect(reload).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    expect(focusWindow).not.toHaveBeenCalled();
+    expect(focusItem).not.toHaveBeenCalled();
     expect(host.isVisible()).toBe(true);
     expect(list.getQuery()).toBe("new session query");
   });
+
+  for (const phase of ["show", "focus"]) {
+    it(`stops the remaining focus effects when the caller aborts during native ${phase}`, async () => {
+      const controller = new AbortController();
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const workspace = lumine.workspace;
+      const open = spyOn(workspace, "open").and.resolveTo(editor);
+      const element = editor.getElement();
+      const targetWindow = workspace.getWindowForElement(element);
+      const show = spyOn(targetWindow, "show").and.resolveTo();
+      const focus = spyOn(targetWindow, "focus").and.resolveTo();
+      const focusItem = spyOn(element, "focus");
+      (phase === "show" ? show : focus).and.callFake(() => {
+        entered.resolve();
+        return release.promise;
+      });
+
+      const pending = main.performAction("focus", {
+        item,
+        window: workspace.getMainWindow(),
+        signal: controller.signal,
+      });
+      await entered.promise;
+      controller.abort();
+      release.resolve();
+      await pending;
+
+      expect(open).toHaveBeenCalledOnceWith(editor, {
+        searchAllPanes: true,
+        signal: controller.signal,
+      });
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(focus).toHaveBeenCalledTimes(phase === "show" ? 0 : 1);
+      expect(focusItem).not.toHaveBeenCalled();
+    });
+  }
 });

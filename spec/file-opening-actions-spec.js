@@ -78,6 +78,42 @@ describe("fuzzy-workspace saved file alternatives", () => {
     expect(next).toHaveBeenCalledOnceWith({ path: filename, pane });
   });
 
+  for (const [serviceName, mode, method] of [
+    ["launcher", "with", "open"],
+    ["open-external", "external", "openExternal"],
+  ]) {
+    it(`restores the previous ${serviceName} provider for new actions without replaying an open`, async () => {
+      await lumine.packages.deactivatePackage(serviceName);
+      const item = list.getSelectedItem();
+      const result = Promise.withResolvers();
+      const oldOpen = jasmine.createSpy("older opener").and.resolveTo("older result");
+      const newOpen = jasmine.createSpy("newer opener").and.returnValue(result.promise);
+      const older = { [method]: oldOpen };
+      const hub = lumine.packages.serviceHub;
+      const first = hub.provide(serviceName, "1.0.0", older);
+      const second = hub.provide(serviceName, "1.0.0", { [method]: newOpen });
+      leases.add(first, second);
+
+      const handedOff = main.performFileAction(item, mode, undefined, window);
+      second.dispose();
+      expect(await main.performFileAction(item, mode, undefined, window)).toBe("older result");
+      result.resolve("newer result");
+      expect(await handedOff).toBe("newer result");
+
+      const duplicate = hub.provide(serviceName, "1.0.0", older);
+      leases.add(duplicate);
+      first.dispose();
+      expect(await main.performFileAction(item, mode, undefined, window)).toBe("older result");
+      duplicate.dispose();
+      await expectAsync(
+        main.performFileAction(item, mode, undefined, window),
+      ).toBeRejectedWithError(/not available/);
+      const target = mode === "with" ? { path: filename, pane } : filename;
+      expect(newOpen).toHaveBeenCalledOnceWith(target);
+      expect(oldOpen.calls.allArgs()).toEqual([[target], [target]]);
+    });
+  }
+
   for (const modifiers of [{ shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {
     it(`selects without opening for ${modifiers.ctrlKey ? "Ctrl+Shift" : "Shift"}-click`, async () => {
       const selected = list.getItems()[0];

@@ -73,13 +73,18 @@ describe("fuzzy-workspace recent items", () => {
     const selectList = await showList();
     await selectList.selectItem(itemFor(alpha));
 
-    const open = spyOn(lumine.workspace, "open").and.callThrough();
+    const workspace = lumine.workspace;
+    const open = spyOn(workspace, "open").and.callThrough();
     const item = itemFor(alpha);
-    await selectList.runAction("fuzzy-workspace:focus-selected-item");
+    const pane = workspace.paneForItem(item.paneItem);
+    const { status, signal } = await selectList.runAction("fuzzy-workspace:focus-selected-item");
 
+    expect(status).toBe("success");
     expect(main.recentlyUsed).toEqual([alpha]);
     expect(main.workspaceState.get("recentlyUsed", [])).toEqual([alpha]);
-    expect(open).toHaveBeenCalledWith(item.paneItem, { searchAllPanes: true });
+    expect(open).toHaveBeenCalledOnceWith(item.paneItem, { searchAllPanes: true, signal });
+    expect(workspace.paneForItem(item.paneItem)).toBe(pane);
+    expect(pane.getActiveItem()).toBe(item.paneItem);
   });
 
   it("records an item for every action over it, not only a focus", async () => {
