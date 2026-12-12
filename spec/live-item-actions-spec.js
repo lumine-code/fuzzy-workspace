@@ -60,6 +60,47 @@ describe("Fuzzy Workspace live item actions", () => {
     expect(lumine.clipboard.write).toHaveBeenCalledOnceWith(editor.getURI());
   });
 
+  it("does not offer the old saved file when the listed editor loses its path", () => {
+    expect(main.fileTarget(item, lumine.workspace.getMainWindow())?.path).toBe(editor.getPath());
+    editor.getBuffer().setPath(null);
+    expect(item.uri).toBeDefined();
+    expect(main.fileTarget(item, lumine.workspace.getMainWindow(), { checkFile: true })).toBeNull();
+  });
+
+  it("does not copy a path from a row whose pane item closed", async () => {
+    await lumine.workspace.paneForItem(editor).destroyItem(editor);
+
+    expect(await main.performAction("copy-path", { item })).toBeFalse();
+    expect(lumine.clipboard.write).not.toHaveBeenCalled();
+  });
+
+  it("reuses unchanged snapshots and only replaces rows whose active state changed", () => {
+    const pane = lumine.workspace.paneForItem(editor);
+    const second = lumine.workspace.buildTextEditor();
+    const third = lumine.workspace.buildTextEditor();
+    pane.addItem(second);
+    pane.addItem(third);
+    pane.activateItem(editor);
+    const previous = main.listSnapshot().items;
+    const active = spyOn(pane, "getActiveItem").and.callThrough();
+
+    expect(main.listSnapshot().items).toBe(previous);
+    expect(active).toHaveBeenCalledTimes(1);
+    pane.activateItem(second);
+    const current = main.listSnapshot().items;
+    const rowFor = (rows, target) => rows.find(({ paneItem }) => paneItem === target);
+
+    expect(current).not.toBe(previous);
+    expect(rowFor(current, editor)).not.toBe(rowFor(previous, editor));
+    expect(rowFor(current, second)).not.toBe(rowFor(previous, second));
+    expect(rowFor(current, third)).toBe(rowFor(previous, third));
+    expect([editor, second, third].map((target) => rowFor(current, target).active)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
   it("refreshes active rows after repeated focus without losing query, selection or recents", async () => {
     host.hide();
     const otherFile = path.join(scratch, "other.txt");

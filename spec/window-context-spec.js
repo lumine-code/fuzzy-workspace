@@ -1,3 +1,5 @@
+const path = require("node:path");
+
 describe("window-local fuzzy-workspace dialogs", () => {
   beforeEach(async () => {
     jasmine.useRealClock();
@@ -30,5 +32,30 @@ describe("window-local fuzzy-workspace dialogs", () => {
     await workspace.attachWindow(extra);
     expect(main.windowLists.has(extra)).toBe(false);
     expect(localHost.getModel().getQuery()).toBe("first");
+  });
+
+  it("keeps Launcher in the dialog's window after its captured pane moves", async () => {
+    const workspace = lumine.workspace;
+    const window = workspace.getMainWindow();
+    const main = lumine.packages.getActivePackage("fuzzy-workspace").mainModule;
+    const editor = await workspace.open(path.join(__dirname, "..", "README.md"), {
+      opener: "text-editor",
+    });
+    const pane = workspace.paneForItem(editor);
+    const remaining = pane.splitRight({ activate: false });
+    pane.activate();
+    const host = main.ensureSelectList(window);
+    await host.show();
+    const row = host
+      .getModel()
+      .getItems()
+      .find(({ paneItem }) => paneItem === editor);
+    expect(main.fileTarget(row, window)).toEqual({ path: editor.getPath(), pane });
+
+    const extra = await workspace.detachPane(pane);
+
+    expect(workspace.paneForItem(editor)).toBe(pane);
+    expect(pane.getContainer().getWindow()).toBe(extra);
+    expect(main.fileTarget(row, window)).toEqual({ path: editor.getPath(), pane: remaining });
   });
 });
