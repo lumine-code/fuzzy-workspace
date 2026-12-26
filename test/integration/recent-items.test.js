@@ -109,6 +109,7 @@ describe("fuzzy-workspace recent items", () => {
     await selectList.runAction("fuzzy-workspace:close-selected-item");
 
     assert.deepEqual(main.recentlyUsed, [beta]);
+    assert.equal(main.uriOwners.has(beta), false);
   });
 
   it("never records an item that has no URI", async (t) => {

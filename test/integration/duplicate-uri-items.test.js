@@ -76,6 +76,33 @@ describe("Fuzzy Workspace views of the same file", () => {
     assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [editor.getURI()]);
   });
 
+  it("releases old URI owners as two open views move and close", async () => {
+    const pane = lumine.workspace.getActivePane();
+    let uri = "test://0";
+    const views = Array.from({ length: 2 }, () => {
+      const item = document.createElement("div");
+      item.getURI = item.getTitle = () => uri;
+      pane.addItem(item);
+      return item;
+    });
+    await main.ensureSelectList().show();
+    for (let i = 1; i <= 20; i++) {
+      uri = "test://" + i;
+      for (const view of views) lumine.workspace.didChangePaneItemURI(view, pane);
+      await Promise.resolve();
+      const rows = main.selectList.getItems();
+      assert.deepEqual(
+        rows.map((row) => row.title),
+        [uri, uri],
+      );
+      assert.notEqual(main.getItemId(rows[0]), main.getItemId(rows[1]));
+      assert.deepEqual([...main.uriOwners.keys()], [uri]);
+    }
+    main.selectListHost.hide();
+    for (const view of views) await pane.destroyItem(view, true);
+    assert.equal(main.uriOwners.size, 0);
+  });
+
   it("persists the file URI and keeps the other view reachable after closing one view", async () => {
     const first = await openFile();
     const second = (
