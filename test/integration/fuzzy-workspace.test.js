@@ -1,4 +1,6 @@
-const main = require("../lib/main");
+const { describe, afterEach, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const main = require("../../lib/main");
 
 describe("fuzzy-workspace", () => {
   let list;
@@ -39,9 +41,9 @@ describe("fuzzy-workspace", () => {
         uri: undefined,
       });
 
-      expect(row.classList.contains("two-lines")).toBe(true);
-      expect(row.querySelector(".primary-text").textContent).toBe("untitled");
-      expect(row.querySelector(".secondary-line").textContent).toBe("Center");
+      assert.equal(row.classList.contains("two-lines"), true);
+      assert.equal(row.querySelector(".primary-text").textContent, "untitled");
+      assert.equal(row.querySelector(".secondary-line").textContent, "Center");
     });
 
     it("shows the uri instead of the container when the item has one", () => {
@@ -54,7 +56,7 @@ describe("fuzzy-workspace", () => {
         uri: "/tmp/sample.js",
       });
 
-      expect(row.querySelector(".secondary-line").textContent).toBe("/tmp/sample.js");
+      assert.equal(row.querySelector(".secondary-line").textContent, "/tmp/sample.js");
     });
 
     it("marks the active item so the theme can pick it out", () => {
@@ -65,7 +67,7 @@ describe("fuzzy-workspace", () => {
         active: true,
         title: "untitled",
       });
-      expect(active.classList.contains("active-item")).toBe(true);
+      assert.equal(active.classList.contains("active-item"), true);
 
       const inactive = renderRow({
         paneItem: editor,
@@ -74,7 +76,7 @@ describe("fuzzy-workspace", () => {
         active: false,
         title: "untitled",
       });
-      expect(inactive.classList.contains("active-item")).toBe(false);
+      assert.equal(inactive.classList.contains("active-item"), false);
     });
 
     it("applies the icon and the container key to the finished row", () => {
@@ -88,8 +90,8 @@ describe("fuzzy-workspace", () => {
 
       // Both are done in didRender, which only runs once the row exists.
       const line = row.querySelector(".primary-line");
-      expect(line.dataset.container).toBe("Bottom Dock");
-      expect(line.classList.contains("icon")).toBe(true);
+      assert.equal(line.dataset.container, "Bottom Dock");
+      assert.equal(line.classList.contains("icon"), true);
     });
 
     it("highlights the matched characters of the title", async () => {
@@ -104,8 +106,8 @@ describe("fuzzy-workspace", () => {
       await list.setQuery("unt");
 
       const matched = list.getElement().querySelectorAll(".character-match");
-      expect(matched.length).toBeGreaterThan(0);
-      expect(matched[0].textContent).toBe("unt");
+      assert.ok(matched.length > 0);
+      assert.equal(matched[0].textContent, "unt");
     });
   });
 });

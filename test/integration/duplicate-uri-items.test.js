@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,14 +7,14 @@ const path = require("node:path");
 describe("Fuzzy Workspace views of the same file", () => {
   let main, scratch;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"]) {
-      spyOn(lumine.shell, method).and.resolveTo();
+      t.mock.method(lumine.shell, method, async () => {});
     }
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    spyOn(lumine.clipboard, "write");
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    t.mock.method(lumine.clipboard, "write", () => {});
     scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "workspace-views-")));
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("fuzzy-workspace")).mainModule;
   });
 
@@ -50,20 +52,20 @@ describe("Fuzzy Workspace views of the same file", () => {
       })
     ).pane;
     const second = secondPane.getActiveItem();
-    expect(second).not.toBe(first);
-    expect(second.getURI()).toBe(first.getURI());
+    assert.notEqual(second, first);
+    assert.equal(second.getURI(), first.getURI());
     const host = main.ensureSelectList();
     await host.show();
     const items = main.selectList.getItems();
-    expect(items.length).toBe(2);
-    expect(new Set(items.map((item) => main.selectList.getItemId(item))).size).toBe(2);
+    assert.equal(items.length, 2);
+    assert.equal(new Set(items.map((item) => main.selectList.getItemId(item))).size, 2);
     const selected = items.find((item) => item.paneItem === second);
-    expect(selected).toBeDefined();
+    assert.notEqual(selected, undefined);
     if (!selected) return;
     await main.selectList.selectItem(selected);
     await main.selectList.runAction("fuzzy-workspace:focus-selected-item");
-    expect(lumine.workspace.getActivePane()).toBe(secondPane);
-    expect(lumine.workspace.getActiveTextEditor()).toBe(second);
+    assert.equal(lumine.workspace.getActivePane(), secondPane);
+    assert.equal(lumine.workspace.getActiveTextEditor(), second);
   });
 
   it("retains a normal file's URI as its persisted recent entry", async () => {
@@ -71,7 +73,7 @@ describe("Fuzzy Workspace views of the same file", () => {
     await main.ensureSelectList().show();
     const item = main.selectList.getItems()[0];
     await main.selectList.recordRecentItem(item);
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([editor.getURI()]);
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [editor.getURI()]);
   });
 
   it("persists the file URI and keeps the other view reachable after closing one view", async () => {
@@ -84,22 +86,22 @@ describe("Fuzzy Workspace views of the same file", () => {
     ).pane.getActiveItem();
     await main.ensureSelectList().show();
     const item = main.selectList.getItems().find((entry) => entry.paneItem === second);
-    expect(item).toBeDefined();
+    assert.notEqual(item, undefined);
     if (!item) return;
     const id = main.selectList.getItemId(item);
     await main.selectList.recordRecentItem(item);
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([first.getURI()]);
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [first.getURI()]);
     await main.performAction("close", {
       item: main.selectList.getItems().find((entry) => entry.paneItem === first),
     });
     const remaining = main.selectList.getItems();
-    expect(remaining.length).toBe(1);
-    expect(remaining[0].paneItem).toBe(second);
-    expect(main.selectList.getItemId(remaining[0])).toBe(id);
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([second.getURI()]);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].paneItem, second);
+    assert.equal(main.selectList.getItemId(remaining[0]), id);
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [second.getURI()]);
     await main.selectList.selectItem(remaining[0]);
     await main.selectList.runAction("fuzzy-workspace:focus-selected-item");
-    expect(lumine.workspace.getActiveTextEditor()).toBe(second);
+    assert.equal(lumine.workspace.getActiveTextEditor(), second);
   });
 
   it("keeps the selected duplicate view recent after its file URI is committed", async () => {
@@ -116,14 +118,15 @@ describe("Fuzzy Workspace views of the same file", () => {
 
     await main.selectList.recordRecentItem(item);
 
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([first.getURI()]);
-    expect(main.selectList.getRecentItemIds()).toEqual([id]);
-    expect(main.selectList.isRecentItem(item)).toBe(true);
-    expect(
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [first.getURI()]);
+    assert.deepEqual(main.selectList.getRecentItemIds(), [id]);
+    assert.equal(main.selectList.isRecentItem(item), true);
+    assert.equal(
       main.selectList.isRecentItem(
         main.selectList.getItems().find((entry) => entry.paneItem === first),
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("keeps distinct untitled editors reachable", async () => {
@@ -133,8 +136,8 @@ describe("Fuzzy Workspace views of the same file", () => {
     pane.addItem(second);
     await main.ensureSelectList().show();
     const items = main.selectList.getItems();
-    expect(items.length).toBe(2);
-    expect(new Set(items.map((item) => main.selectList.getItemId(item))).size).toBe(2);
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([]);
+    assert.equal(items.length, 2);
+    assert.equal(new Set(items.map((item) => main.selectList.getItemId(item))).size, 2);
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), []);
   });
 });

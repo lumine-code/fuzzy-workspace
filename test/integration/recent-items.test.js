@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const os = require("os");
 
@@ -9,7 +12,7 @@ describe("fuzzy-workspace recent items", () => {
 
   beforeEach(async () => {
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     lumine.config.set("fuzzy-workspace.recentCount", 10);
 
     await lumine.workspace.open(alpha);
@@ -32,25 +35,25 @@ describe("fuzzy-workspace recent items", () => {
     return main.selectList;
   }
 
-  it("keeps the query and selected row without loading again when recent history changes", async () => {
+  it("keeps the query and selected row without loading again when recent history changes", async (t) => {
     const list = await showList();
     list.setQuery("txt");
     await lumine.views.getNextUpdatePromise();
     const item = itemFor(beta);
     await list.selectItem(item);
-    const reload = spyOn(list, "reload").and.callThrough();
-    const load = spyOn(main, "listSnapshot").and.callThrough();
-    const loading = spyOn(list, "setLoadingState").and.callThrough();
+    const reload = t.mock.method(list, "reload");
+    const load = t.mock.method(main, "listSnapshot");
+    const loading = t.mock.method(list, "setLoadingState");
 
     await main.workspaceState.update("recentlyUsed", [alpha]);
     await list.recordRecentItem(item);
     await lumine.views.getNextUpdatePromise();
 
-    expect(list.getQuery()).toBe("txt");
-    expect(list.getSelectedItem()).toBe(item);
-    expect(reload).not.toHaveBeenCalled();
-    expect(load).not.toHaveBeenCalled();
-    expect(loading).not.toHaveBeenCalled();
+    assert.equal(list.getQuery(), "txt");
+    assert.equal(list.getSelectedItem(), item);
+    assert.equal(reload.mock.callCount(), 0);
+    assert.equal(load.mock.callCount(), 0);
+    assert.equal(loading.mock.callCount(), 0);
   });
 
   function itemFor(uri) {
@@ -63,39 +66,44 @@ describe("fuzzy-workspace recent items", () => {
 
     const selectList = await showList();
 
-    expect(selectList.getDisplayedItems()[0].uri).toBe(alpha);
+    assert.equal(selectList.getDisplayedItems()[0].uri, alpha);
     const separator = selectList.getElement().querySelector(".select-list-separator");
-    expect(separator.previousElementSibling.textContent).toContain("alpha");
-    expect(separator.nextElementSibling.textContent).not.toContain("alpha");
+    assert.ok(separator.previousElementSibling.textContent.includes("alpha"));
+    assert.ok(!separator.nextElementSibling.textContent.includes("alpha"));
   });
 
-  it("records an item when it is focused", async () => {
+  it("records an item when it is focused", async (t) => {
     const selectList = await showList();
     await selectList.selectItem(itemFor(alpha));
 
     const workspace = lumine.workspace;
-    const open = spyOn(workspace, "open").and.callThrough();
+    const open = t.mock.method(workspace, "open");
     const item = itemFor(alpha);
     const pane = workspace.paneForItem(item.paneItem);
     const { status, signal } = await selectList.runAction("fuzzy-workspace:focus-selected-item");
 
-    expect(status).toBe("success");
-    expect(main.recentlyUsed).toEqual([alpha]);
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([alpha]);
-    expect(open).toHaveBeenCalledOnceWith(item.paneItem, { searchAllPanes: true, signal });
-    expect(workspace.paneForItem(item.paneItem)).toBe(pane);
-    expect(pane.getActiveItem()).toBe(item.paneItem);
+    assert.equal(status, "success");
+    assert.deepEqual(main.recentlyUsed, [alpha]);
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [alpha]);
+    assert.deepEqual(
+      open.mock.calls.map((call) => call.arguments),
+      [[item.paneItem, { searchAllPanes: true, signal }]],
+    );
+    assert.equal(workspace.paneForItem(item.paneItem), pane);
+    assert.equal(pane.getActiveItem(), item.paneItem);
   });
 
-  it("records an item for every action over it, not only a focus", async () => {
-    spyOn(lumine.clipboard, "write");
+  it("records an item for every action over it, not only a focus", async (t) => {
+    t.mock.method(lumine.clipboard, "write", () => {});
     const selectList = await showList();
     await selectList.selectItem(itemFor(beta));
 
     await selectList.runAction("fuzzy-workspace:copy-selected-path");
 
-    expect(lumine.clipboard.write).toHaveBeenCalledWith(beta);
-    expect(main.recentlyUsed).toEqual([beta]);
+    assert.ok(
+      lumine.clipboard.write.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [beta])),
+    );
+    assert.deepEqual(main.recentlyUsed, [beta]);
   });
 
   it("records an item it closed, since reopening brings it back", async () => {
@@ -104,10 +112,10 @@ describe("fuzzy-workspace recent items", () => {
 
     await selectList.runAction("fuzzy-workspace:close-selected-item");
 
-    expect(main.recentlyUsed).toEqual([beta]);
+    assert.deepEqual(main.recentlyUsed, [beta]);
   });
 
-  it("never records an item that has no URI", async () => {
+  it("never records an item that has no URI", async (t) => {
     await showList();
     const untitled = {
       uri: undefined,
@@ -117,10 +125,10 @@ describe("fuzzy-workspace recent items", () => {
       pane: {},
     };
     await main.selectList.update({ items: [untitled] });
-    spyOn(lumine.workspace, "open").and.resolveTo(null);
+    t.mock.method(lumine.workspace, "open", async () => null);
     await main.selectList.runAction("fuzzy-workspace:focus-selected-item");
 
-    expect(main.recentlyUsed).toEqual([]);
+    assert.deepEqual(main.recentlyUsed, []);
   });
 
   it("drops one item from the section without closing the list", async () => {
@@ -133,9 +141,9 @@ describe("fuzzy-workspace recent items", () => {
     await selectList.runAction("select-list:remove-recent");
     await lumine.views.getNextUpdatePromise();
 
-    expect(main.recentlyUsed).toEqual([beta]);
-    expect(main.selectListHost.isVisible()).toBe(true);
-    expect(selectList.getSelectedItem().uri).toBe(alpha);
+    assert.deepEqual(main.recentlyUsed, [beta]);
+    assert.equal(main.selectListHost.isVisible(), true);
+    assert.equal(selectList.getSelectedItem().uri, alpha);
   });
 
   it("offers the action only while a recent item is selected", async () => {
@@ -145,12 +153,12 @@ describe("fuzzy-workspace recent items", () => {
 
     await selectList.selectItem(itemFor(alpha));
     let actions = selectList.getAvailableActions().map((action) => action.command);
-    expect(actions).toContain("select-list:remove-recent");
+    assert.ok(actions.includes("select-list:remove-recent"));
 
     await selectList.selectItem(itemFor(beta));
     actions = selectList.getAvailableActions().map((action) => action.command);
-    expect(actions).not.toContain("select-list:remove-recent");
-    expect(actions).toContain("fuzzy-workspace:copy-selected-path");
+    assert.ok(!actions.includes("select-list:remove-recent"));
+    assert.ok(actions.includes("fuzzy-workspace:copy-selected-path"));
   });
 
   it("stands the section down under a query", async () => {
@@ -160,7 +168,7 @@ describe("fuzzy-workspace recent items", () => {
 
     await selectList.setQuery("beta");
 
-    expect(selectList.getElement().querySelector(".select-list-separator")).toBeNull();
+    assert.equal(selectList.getElement().querySelector(".select-list-separator"), null);
   });
 
   it("caps the list at the configured count", async () => {
@@ -170,7 +178,7 @@ describe("fuzzy-workspace recent items", () => {
     await main.selectList.recordRecentItem(itemFor(alpha));
     await main.selectList.recordRecentItem(itemFor(beta));
 
-    expect(main.recentlyUsed).toEqual([beta]);
+    assert.deepEqual(main.recentlyUsed, [beta]);
   });
 
   it("forgets everything on clear-recent", async () => {
@@ -181,18 +189,18 @@ describe("fuzzy-workspace recent items", () => {
     await lumine.commands.dispatch(workspaceElement, "fuzzy-workspace:clear-recent");
     await lumine.views.getNextUpdatePromise();
 
-    expect(main.recentlyUsed).toEqual([]);
-    expect(selectList.getElement().querySelector(".select-list-separator")).toBeNull();
+    assert.deepEqual(main.recentlyUsed, []);
+    assert.equal(selectList.getElement().querySelector(".select-list-separator"), null);
   });
   it("projects stored history changes into the existing list and persists the next use", async () => {
     await showList();
     const list = main.selectList;
     const restored = beta;
     await main.workspaceState.update("recentlyUsed", [restored]);
-    expect(main.selectList).toBe(list);
-    expect(list.getRecentItemIds()).toEqual([restored]);
+    assert.equal(main.selectList, list);
+    assert.deepEqual(list.getRecentItemIds(), [restored]);
     await list.recordRecentItem(itemFor(alpha));
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [
       list.getItemId(itemFor(alpha)),
       restored,
     ]);
@@ -207,13 +215,13 @@ describe("fuzzy-workspace recent items", () => {
       const second = itemFor(beta);
       const ids = [local.getItemId(second), local.getItemId(first)];
       await Promise.all([local.recordRecentItem(first), remote.recordRecentItem(second)]);
-      expect(main.workspaceState.get("recentlyUsed")).toEqual(ids);
-      expect(local.getRecentItemIds()).toEqual(ids);
-      expect(remote.getRecentItemIds()).toEqual(ids);
+      assert.deepEqual(main.workspaceState.get("recentlyUsed"), ids);
+      assert.deepEqual(local.getRecentItemIds(), ids);
+      assert.deepEqual(remote.getRecentItemIds(), ids);
       await local.removeRecentItem(ids[1]);
-      expect(main.workspaceState.get("recentlyUsed")).toEqual([ids[0]]);
+      assert.deepEqual(main.workspaceState.get("recentlyUsed"), [ids[0]]);
       await remote.clearRecentItems();
-      expect(main.workspaceState.get("recentlyUsed")).toEqual([]);
+      assert.deepEqual(main.workspaceState.get("recentlyUsed"), []);
     } finally {
       await lumine.workspace.closeEditorWindow(extra);
     }

@@ -1,13 +1,14 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { CompositeDisposable } = require("lumine");
 
 describe("fuzzy-workspace saved file alternatives", () => {
   let main, editor, host, list, window, pane, leases, external;
-  const filename = path.join(__dirname, "..", "README.md");
+  const filename = path.join(__dirname, "../..", "README.md");
 
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open(filename, { opener: "text-editor" });
     window = lumine.workspace.getMainWindow();
     pane = lumine.workspace.getActivePane().splitRight();
@@ -47,47 +48,56 @@ describe("fuzzy-workspace saved file alternatives", () => {
     return done;
   }
 
-  it("opens the chooser for the selected file in the pane captured when the list opened", async () => {
+  it("opens the chooser for the selected file in the pane captured when the list opened", async (t) => {
     await lumine.packages.deactivatePackage("launcher");
-    const choose = jasmine.createSpy("choose opener").and.resolveTo();
+    const choose = t.mock.fn(async () => {});
     leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose }));
     lumine.workspace
       .getPanes()
       .find((candidate) => candidate !== pane)
       .activate();
-    expect((await click({ altKey: true })).status).toBe("success");
-    expect(choose).toHaveBeenCalledOnceWith({ path: filename, pane });
+    assert.equal((await click({ altKey: true })).status, "success");
+    assert.deepEqual(
+      choose.mock.calls.map((call) => call.arguments),
+      [[{ path: filename, pane }]],
+    );
   });
 
-  it("cleans up only the retired Launcher provider and accepts a later provider", async () => {
+  it("cleans up only the retired Launcher provider and accepts a later provider", async (t) => {
     await lumine.packages.deactivatePackage("launcher");
     const item = list.getSelectedItem();
-    const previous = jasmine.createSpy("previous launcher").and.resolveTo();
-    const next = jasmine.createSpy("next launcher").and.resolveTo();
+    const previous = t.mock.fn(async () => {});
+    const next = t.mock.fn(async () => {});
     const firstEdge = lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: previous });
     leases.add(firstEdge);
     firstEdge.dispose();
 
-    await expectAsync(
+    await assert.rejects(
       main.performFileAction(item, "with", undefined, window),
-    ).toBeRejectedWithError("The Launcher package is not available.");
+      (error) =>
+        error instanceof Error && error.message === "The Launcher package is not available.",
+    );
 
     leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: next }));
     await main.performFileAction(item, "with", undefined, window);
-    expect(previous).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledOnceWith({ path: filename, pane });
+    assert.equal(previous.mock.callCount(), 0);
+    assert.deepEqual(
+      next.mock.calls.map((call) => call.arguments),
+      [[{ path: filename, pane }]],
+    );
   });
 
   for (const [serviceName, mode, method] of [
     ["launcher", "with", "open"],
     ["open-external", "external", "openExternal"],
   ]) {
-    it(`restores the previous ${serviceName} provider for new actions without replaying an open`, async () => {
+    it(`restores the previous ${serviceName} provider for new actions without replaying an open`, async (t) => {
       await lumine.packages.deactivatePackage(serviceName);
       const item = list.getSelectedItem();
       const result = Promise.withResolvers();
-      const oldOpen = jasmine.createSpy("older opener").and.resolveTo("older result");
-      const newOpen = jasmine.createSpy("newer opener").and.returnValue(result.promise);
+      const oldOpen = t.mock.fn(async () => "older result");
+      const mockResult = result.promise;
+      const newOpen = t.mock.fn(() => mockResult);
       const older = { [method]: oldOpen };
       const hub = lumine.packages.serviceHub;
       const first = hub.provide(serviceName, "1.0.0", older);
@@ -96,30 +106,37 @@ describe("fuzzy-workspace saved file alternatives", () => {
 
       const handedOff = main.performFileAction(item, mode, undefined, window);
       second.dispose();
-      expect(await main.performFileAction(item, mode, undefined, window)).toBe("older result");
+      assert.equal(await main.performFileAction(item, mode, undefined, window), "older result");
       result.resolve("newer result");
-      expect(await handedOff).toBe("newer result");
+      assert.equal(await handedOff, "newer result");
 
       const duplicate = hub.provide(serviceName, "1.0.0", older);
       leases.add(duplicate);
       first.dispose();
-      expect(await main.performFileAction(item, mode, undefined, window)).toBe("older result");
+      assert.equal(await main.performFileAction(item, mode, undefined, window), "older result");
       duplicate.dispose();
-      await expectAsync(
+      await assert.rejects(
         main.performFileAction(item, mode, undefined, window),
-      ).toBeRejectedWithError(/not available/);
+        (error) => error instanceof Error && /not available/.test(error.message),
+      );
       const target = mode === "with" ? { path: filename, pane } : filename;
-      expect(newOpen).toHaveBeenCalledOnceWith(target);
-      expect(oldOpen.calls.allArgs()).toEqual([[target], [target]]);
+      assert.deepEqual(
+        newOpen.mock.calls.map((call) => call.arguments),
+        [[target]],
+      );
+      assert.deepEqual(
+        oldOpen.mock.calls.map((call) => call.arguments),
+        [[target], [target]],
+      );
     });
   }
 
   for (const modifiers of [{ shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {
-    it(`selects without opening for ${modifiers.ctrlKey ? "Ctrl+Shift" : "Shift"}-click`, async () => {
+    it(`selects without opening for ${modifiers.ctrlKey ? "Ctrl+Shift" : "Shift"}-click`, async (t) => {
       const selected = list.getItems()[0];
       await list.selectNone();
-      const open = spyOn(lumine.workspace, "open").and.callThrough();
-      const action = spyOn(list, "runAction").and.callThrough();
+      const open = t.mock.method(lumine.workspace, "open");
+      const action = t.mock.method(list, "runAction");
       const event = new MouseEvent("click", {
         bubbles: true,
         cancelable: true,
@@ -129,32 +146,38 @@ describe("fuzzy-workspace saved file alternatives", () => {
       list.getElement().querySelector('[role="option"]').dispatchEvent(event);
       await Promise.resolve();
 
-      expect(event.defaultPrevented).toBe(true);
-      expect(list.getSelectedItem()).toBe(selected);
-      expect(action).not.toHaveBeenCalled();
-      expect(open).not.toHaveBeenCalled();
-      expect(host.isVisible()).toBe(true);
+      assert.equal(event.defaultPrevented, true);
+      assert.equal(list.getSelectedItem(), selected);
+      assert.equal(action.mock.callCount(), 0);
+      assert.equal(open.mock.callCount(), 0);
+      assert.equal(host.isVisible(), true);
     });
   }
 
-  it("routes Ctrl+Alt-click and Alt+Shift-click through the external service", async () => {
-    const open = spyOn(external, "openExternal").and.resolveTo("");
-    const show = spyOn(external, "showInFolder").and.resolveTo("");
-    const workspaceOpen = spyOn(lumine.workspace, "open").and.callThrough();
-    expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
+  it("routes Ctrl+Alt-click and Alt+Shift-click through the external service", async (t) => {
+    const open = t.mock.method(external, "openExternal", async () => "");
+    const show = t.mock.method(external, "showInFolder", async () => "");
+    const workspaceOpen = t.mock.method(lumine.workspace, "open");
+    assert.equal((await click({ ctrlKey: true, altKey: true })).status, "success");
     await host.show();
     await list.selectItem(list.getItems().find((item) => item.paneItem === editor));
-    expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
-    expect(open).toHaveBeenCalledOnceWith(filename);
-    expect(show).toHaveBeenCalledOnceWith(filename);
-    expect(workspaceOpen).not.toHaveBeenCalled();
+    assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
+    assert.deepEqual(
+      open.mock.calls.map((call) => call.arguments),
+      [[filename]],
+    );
+    assert.deepEqual(
+      show.mock.calls.map((call) => call.arguments),
+      [[filename]],
+    );
+    assert.equal(workspaceOpen.mock.callCount(), 0);
   });
 
-  it("uses the remaining external provider and reports when none is available", async () => {
+  it("uses the remaining external provider and reports when none is available", async (t) => {
     await lumine.packages.deactivatePackage("open-external");
     const item = list.getSelectedItem();
-    const retired = jasmine.createSpy("retired external opener").and.resolveTo("");
-    const current = jasmine.createSpy("current external opener").and.resolveTo("");
+    const retired = t.mock.fn(async () => "");
+    const current = t.mock.fn(async () => "");
     const hub = lumine.packages.serviceHub;
     const first = hub.provide("open-external", "1.0.0", {
       openExternal: retired,
@@ -168,16 +191,17 @@ describe("fuzzy-workspace saved file alternatives", () => {
 
     first.dispose();
     await main.performFileAction(item, "external", undefined, window);
-    expect(retired).not.toHaveBeenCalled();
-    expect(current).toHaveBeenCalledOnceWith(filename);
+    assert.equal(retired.mock.callCount(), 0);
+    assert.deepEqual(
+      current.mock.calls.map((call) => call.arguments),
+      [[filename]],
+    );
 
     second.dispose();
     const message = "The Open External service is not available.";
-    await expectAsync(
-      list.runAction("fuzzy-workspace:show-selected-in-folder"),
-    ).toBeRejectedWithError(message);
-    expect(list.getStatus()).toEqual({ type: "error", message });
-    expect(current).toHaveBeenCalledTimes(1);
+    await assert.rejects(list.runAction("fuzzy-workspace:show-selected-in-folder"), { message });
+    assert.deepEqual(list.getStatus(), { type: "error", message });
+    assert.equal(current.mock.callCount(), 1);
   });
 
   it("keeps an unsaved item's primary activation and does not pretend it has a disk path", async () => {
@@ -186,9 +210,12 @@ describe("fuzzy-workspace saved file alternatives", () => {
     unsaved.setText("unsaved");
     await host.show();
     await list.selectItem(list.getItems().find((item) => item.paneItem === unsaved));
-    expect((await list.runAction("fuzzy-workspace:open-selected-with")).status).toBe("unavailable");
-    expect((await list.confirmSelection()).status).toBe("success");
-    expect(lumine.workspace.getActivePaneItem()).toBe(unsaved);
+    assert.equal(
+      (await list.runAction("fuzzy-workspace:open-selected-with")).status,
+      "unavailable",
+    );
+    assert.equal((await list.confirmSelection()).status, "success");
+    assert.equal(lumine.workspace.getActivePaneItem(), unsaved);
   });
 
   it("resolves chooser, external and reveal keys without a separate pending binding", () => {
@@ -198,12 +225,13 @@ describe("fuzzy-workspace saved file alternatives", () => {
       ["ctrl-alt-enter", "fuzzy-workspace:open-selected-external"],
       ["alt-shift-enter", "fuzzy-workspace:show-selected-in-folder"],
     ])
-      expect(lumine.keymaps.findKeyBindings({ target, keystrokes })[0]?.command).toBe(command);
+      assert.equal(lumine.keymaps.findKeyBindings({ target, keystrokes })[0]?.command, command);
     for (const keystrokes of ["shift-enter", "ctrl-shift-enter"])
-      expect(
+      assert.equal(
         lumine.keymaps
           .findKeyBindings({ target, keystrokes })
           .some((binding) => binding.command.startsWith("fuzzy-workspace:")),
-      ).toBe(false);
+        false,
+      );
   });
 });

@@ -1,9 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("window-local fuzzy-workspace dialogs", () => {
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("fuzzy-workspace");
   });
   afterEach(async () => {
@@ -22,23 +23,23 @@ describe("window-local fuzzy-workspace dialogs", () => {
     const main = lumine.packages.getActivePackage("fuzzy-workspace").mainModule;
     const localHost = main.windowLists.get(mainWindow).host;
     const remoteHost = main.windowLists.get(extra).host;
-    expect(localHost.isVisible()).toBe(true);
-    expect(remoteHost.isVisible()).toBe(true);
-    expect(remoteHost.getModel().getElement().ownerDocument).toBe(extra.getDocument());
+    assert.equal(localHost.isVisible(), true);
+    assert.equal(remoteHost.isVisible(), true);
+    assert.equal(remoteHost.getModel().getElement().ownerDocument, extra.getDocument());
     await localHost.getModel().setQuery("first");
     await remoteHost.getModel().setQuery("second");
-    expect(localHost.getModel().getQuery()).toBe("first");
-    expect(remoteHost.getModel().getQuery()).toBe("second");
+    assert.equal(localHost.getModel().getQuery(), "first");
+    assert.equal(remoteHost.getModel().getQuery(), "second");
     await workspace.attachWindow(extra);
-    expect(main.windowLists.has(extra)).toBe(false);
-    expect(localHost.getModel().getQuery()).toBe("first");
+    assert.equal(main.windowLists.has(extra), false);
+    assert.equal(localHost.getModel().getQuery(), "first");
   });
 
   it("keeps Launcher in the dialog's window after its captured pane moves", async () => {
     const workspace = lumine.workspace;
     const window = workspace.getMainWindow();
     const main = lumine.packages.getActivePackage("fuzzy-workspace").mainModule;
-    const editor = await workspace.open(path.join(__dirname, "..", "README.md"), {
+    const editor = await workspace.open(path.join(__dirname, "../..", "README.md"), {
       opener: "text-editor",
     });
     const pane = workspace.paneForItem(editor);
@@ -50,12 +51,12 @@ describe("window-local fuzzy-workspace dialogs", () => {
       .getModel()
       .getItems()
       .find(({ paneItem }) => paneItem === editor);
-    expect(main.fileTarget(row, window)).toEqual({ path: editor.getPath(), pane });
+    assert.deepEqual(main.fileTarget(row, window), { path: editor.getPath(), pane });
 
     const extra = await workspace.detachPane(pane);
 
-    expect(workspace.paneForItem(editor)).toBe(pane);
-    expect(pane.getContainer().getWindow()).toBe(extra);
-    expect(main.fileTarget(row, window)).toEqual({ path: editor.getPath(), pane: remaining });
+    assert.equal(workspace.paneForItem(editor), pane);
+    assert.equal(pane.getContainer().getWindow(), extra);
+    assert.deepEqual(main.fileTarget(row, window), { path: editor.getPath(), pane: remaining });
   });
 });

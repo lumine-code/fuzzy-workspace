@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,22 +7,24 @@ const path = require("node:path");
 describe("Fuzzy Workspace live item actions", () => {
   let main, editor, scratch, host, item;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     for (const operation of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      if (!jasmine.isSpy(lumine.shell[operation])) spyOn(lumine.shell, operation).and.resolveTo();
-    if (!jasmine.isSpy(lumine.application.openWindow))
-      spyOn(lumine.application, "openWindow").and.resolveTo();
-    if (!jasmine.isSpy(lumine.clipboard.write)) spyOn(lumine.clipboard, "write");
+      if (!(typeof lumine.shell[operation]?.mock?.callCount === "function"))
+        t.mock.method(lumine.shell, operation, async () => {});
+    if (!(typeof lumine.application.openWindow?.mock?.callCount === "function"))
+      t.mock.method(lumine.application, "openWindow", async () => {});
+    if (!(typeof lumine.clipboard.write?.mock?.callCount === "function"))
+      t.mock.method(lumine.clipboard, "write", () => {});
     scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "workspace-live-")));
     const file = path.join(scratch, "original.txt");
     fs.writeFileSync(file, "owned text\n");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("fuzzy-workspace")).mainModule;
     editor = await lumine.workspace.open(file);
     host = main.ensureSelectList();
     await host.show();
     item = main.selectList.getItems().find((row) => row.paneItem === editor);
-    expect(item).toBeDefined();
+    assert.notEqual(item, undefined);
     await main.selectList.selectItem(item);
   });
 
@@ -37,44 +41,53 @@ describe("Fuzzy Workspace live item actions", () => {
   it("copies the current path after the listed editor is saved under a new name", async () => {
     const renamed = path.join(scratch, "renamed.txt");
     await editor.saveAs(renamed);
-    expect(item.uri).not.toBe(editor.getURI());
+    assert.notEqual(item.uri, editor.getURI());
     await main.selectList.runAction("fuzzy-workspace:copy-selected-path");
-    expect(lumine.clipboard.write).toHaveBeenCalledOnceWith(editor.getURI());
-    expect(main.workspaceState.get("recentlyUsed", [])).toEqual([editor.getURI()]);
-    expect(main.selectList.getRecentItemIds()).toEqual([editor.getURI()]);
+    assert.deepEqual(
+      lumine.clipboard.write.mock.calls.map((call) => call.arguments),
+      [[editor.getURI()]],
+    );
+    assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [editor.getURI()]);
+    assert.deepEqual(main.selectList.getRecentItemIds(), [editor.getURI()]);
   });
 
   it("closes the listed item after it moves to another pane", async () => {
     const originalPane = lumine.workspace.paneForItem(editor);
     const movedPane = originalPane.splitRight();
     originalPane.moveItemToPane(editor, movedPane, 0);
-    expect(lumine.workspace.paneForItem(editor)).toBe(movedPane);
-    expect(item.pane).toBe(originalPane);
+    assert.equal(lumine.workspace.paneForItem(editor), movedPane);
+    assert.equal(item.pane, originalPane);
     await main.selectList.runAction("fuzzy-workspace:close-selected-item");
-    expect(editor.isDestroyed()).toBe(true);
-    expect(movedPane.getItems()).not.toContain(editor);
+    assert.equal(editor.isDestroyed(), true);
+    assert.ok(!movedPane.getItems().includes(editor));
   });
 
   it("copies an unchanged item's ordinary path", async () => {
     await main.selectList.runAction("fuzzy-workspace:copy-selected-path");
-    expect(lumine.clipboard.write).toHaveBeenCalledOnceWith(editor.getURI());
+    assert.deepEqual(
+      lumine.clipboard.write.mock.calls.map((call) => call.arguments),
+      [[editor.getURI()]],
+    );
   });
 
   it("does not offer the old saved file when the listed editor loses its path", () => {
-    expect(main.fileTarget(item, lumine.workspace.getMainWindow())?.path).toBe(editor.getPath());
+    assert.equal(main.fileTarget(item, lumine.workspace.getMainWindow())?.path, editor.getPath());
     editor.getBuffer().setPath(null);
-    expect(item.uri).toBeDefined();
-    expect(main.fileTarget(item, lumine.workspace.getMainWindow(), { checkFile: true })).toBeNull();
+    assert.notEqual(item.uri, undefined);
+    assert.equal(
+      main.fileTarget(item, lumine.workspace.getMainWindow(), { checkFile: true }),
+      null,
+    );
   });
 
   it("does not copy a path from a row whose pane item closed", async () => {
     await lumine.workspace.paneForItem(editor).destroyItem(editor);
 
-    expect(await main.performAction("copy-path", { item })).toBeFalse();
-    expect(lumine.clipboard.write).not.toHaveBeenCalled();
+    assert.equal(await main.performAction("copy-path", { item }), false);
+    assert.equal(lumine.clipboard.write.mock.callCount(), 0);
   });
 
-  it("reuses unchanged snapshots and only replaces rows whose active state changed", () => {
+  it("reuses unchanged snapshots and only replaces rows whose active state changed", (t) => {
     const pane = lumine.workspace.paneForItem(editor);
     const second = lumine.workspace.buildTextEditor();
     const third = lumine.workspace.buildTextEditor();
@@ -82,23 +95,22 @@ describe("Fuzzy Workspace live item actions", () => {
     pane.addItem(third);
     pane.activateItem(editor);
     const previous = main.listSnapshot().items;
-    const active = spyOn(pane, "getActiveItem").and.callThrough();
+    const active = t.mock.method(pane, "getActiveItem");
 
-    expect(main.listSnapshot().items).toBe(previous);
-    expect(active).toHaveBeenCalledTimes(1);
+    assert.equal(main.listSnapshot().items, previous);
+    assert.equal(active.mock.callCount(), 1);
     pane.activateItem(second);
     const current = main.listSnapshot().items;
     const rowFor = (rows, target) => rows.find(({ paneItem }) => paneItem === target);
 
-    expect(current).not.toBe(previous);
-    expect(rowFor(current, editor)).not.toBe(rowFor(previous, editor));
-    expect(rowFor(current, second)).not.toBe(rowFor(previous, second));
-    expect(rowFor(current, third)).toBe(rowFor(previous, third));
-    expect([editor, second, third].map((target) => rowFor(current, target).active)).toEqual([
-      false,
-      true,
-      false,
-    ]);
+    assert.notEqual(current, previous);
+    assert.notEqual(rowFor(current, editor), rowFor(previous, editor));
+    assert.notEqual(rowFor(current, second), rowFor(previous, second));
+    assert.equal(rowFor(current, third), rowFor(previous, third));
+    assert.deepEqual(
+      [editor, second, third].map((target) => rowFor(current, target).active),
+      [false, true, false],
+    );
   });
 
   it("refreshes active rows after repeated focus without losing query, selection or recents", async () => {
@@ -117,27 +129,28 @@ describe("Fuzzy Workspace live item actions", () => {
       await list.confirmSelection();
       recents.unshift(target.getURI());
 
-      expect(host.isVisible()).toBe(true);
-      expect(list.getQuery()).toBe(".txt");
-      expect(list.getSelectedItem().paneItem).toBe(target);
-      expect(list.getRecentItemIds().slice(0, recents.length)).toEqual(recents);
+      assert.equal(host.isVisible(), true);
+      assert.equal(list.getQuery(), ".txt");
+      assert.equal(list.getSelectedItem().paneItem, target);
+      assert.deepEqual(list.getRecentItemIds().slice(0, recents.length), recents);
       const rows = list.getElement().querySelectorAll('[role="option"]');
       for (const [index, entry] of list.getDisplayedItems().entries()) {
-        expect(rows[index].classList.contains("active-item")).toBe(
+        assert.equal(
+          rows[index].classList.contains("active-item"),
           entry.pane.getActiveItem() === entry.paneItem,
         );
       }
     }
   });
 
-  it("does not focus the old item or refresh a newer picker after an accepted open finishes", async () => {
+  it("does not focus the old item or refresh a newer picker after an accepted open finishes", async (t) => {
     const list = host.getModel();
     await list.runAction("select-list:toggle-keep-open");
     let release, entered;
     const gate = new Promise((resolve) => (release = resolve));
     const started = new Promise((resolve) => (entered = resolve));
     const open = lumine.workspace.open.bind(lumine.workspace);
-    spyOn(lumine.workspace, "open").and.callFake(async (...args) => {
+    t.mock.method(lumine.workspace, "open", async (...args) => {
       const opened = await open(...args);
       if (args[0] === editor) {
         entered();
@@ -150,37 +163,38 @@ describe("Fuzzy Workspace live item actions", () => {
     host.hide();
     await host.show();
     await list.setQuery("new session query");
-    const reload = spyOn(list, "reload").and.callThrough();
+    const reload = t.mock.method(list, "reload");
     const element = editor.getElement();
     const targetWindow = lumine.workspace.getWindowForElement(element);
-    const show = spyOn(targetWindow, "show").and.resolveTo();
-    const focusWindow = spyOn(targetWindow, "focus").and.resolveTo();
-    const focusItem = spyOn(element, "focus");
+    const show = t.mock.method(targetWindow, "show", async () => {});
+    const focusWindow = t.mock.method(targetWindow, "focus", async () => {});
+    const focusItem = t.mock.method(element, "focus", () => {});
 
     release();
     await focusing;
 
-    expect(reload).not.toHaveBeenCalled();
-    expect(show).not.toHaveBeenCalled();
-    expect(focusWindow).not.toHaveBeenCalled();
-    expect(focusItem).not.toHaveBeenCalled();
-    expect(host.isVisible()).toBe(true);
-    expect(list.getQuery()).toBe("new session query");
+    assert.equal(reload.mock.callCount(), 0);
+    assert.equal(show.mock.callCount(), 0);
+    assert.equal(focusWindow.mock.callCount(), 0);
+    assert.equal(focusItem.mock.callCount(), 0);
+    assert.equal(host.isVisible(), true);
+    assert.equal(list.getQuery(), "new session query");
   });
 
   for (const phase of ["show", "focus"]) {
-    it(`stops the remaining focus effects when the caller aborts during native ${phase}`, async () => {
+    it(`stops the remaining focus effects when the caller aborts during native ${phase}`, async (t) => {
       const controller = new AbortController();
       const entered = Promise.withResolvers();
       const release = Promise.withResolvers();
       const workspace = lumine.workspace;
-      const open = spyOn(workspace, "open").and.resolveTo(editor);
+      const openResult = editor;
+      const open = t.mock.method(workspace, "open", async () => openResult);
       const element = editor.getElement();
       const targetWindow = workspace.getWindowForElement(element);
-      const show = spyOn(targetWindow, "show").and.resolveTo();
-      const focus = spyOn(targetWindow, "focus").and.resolveTo();
-      const focusItem = spyOn(element, "focus");
-      (phase === "show" ? show : focus).and.callFake(() => {
+      const show = t.mock.method(targetWindow, "show", async () => {});
+      const focus = t.mock.method(targetWindow, "focus", async () => {});
+      const focusItem = t.mock.method(element, "focus", () => {});
+      (phase === "show" ? show : focus).mock.mockImplementation(() => {
         entered.resolve();
         return release.promise;
       });
@@ -195,13 +209,21 @@ describe("Fuzzy Workspace live item actions", () => {
       release.resolve();
       await pending;
 
-      expect(open).toHaveBeenCalledOnceWith(editor, {
-        searchAllPanes: true,
-        signal: controller.signal,
-      });
-      expect(show).toHaveBeenCalledTimes(1);
-      expect(focus).toHaveBeenCalledTimes(phase === "show" ? 0 : 1);
-      expect(focusItem).not.toHaveBeenCalled();
+      assert.deepEqual(
+        open.mock.calls.map((call) => call.arguments),
+        [
+          [
+            editor,
+            {
+              searchAllPanes: true,
+              signal: controller.signal,
+            },
+          ],
+        ],
+      );
+      assert.equal(show.mock.callCount(), 1);
+      assert.equal(focus.mock.callCount(), phase === "show" ? 0 : 1);
+      assert.equal(focusItem.mock.callCount(), 0);
     });
   }
 });

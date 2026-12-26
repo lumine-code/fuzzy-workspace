@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("fuzzy-workspace item actions", () => {
   let main;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     // The package activates on its commands, so dispatch one to trigger it;
     // activation also loads the package keymap the actions list reads.
     const activation = lumine.packages.activatePackage("fuzzy-workspace");
@@ -31,23 +33,23 @@ describe("fuzzy-workspace item actions", () => {
     const byCommand = new Map(actions.map((action) => [action.command, action]));
 
     const closeItem = byCommand.get("fuzzy-workspace:close-selected-item");
-    expect(closeItem.name).toBe("Close Selected Item");
-    expect(closeItem.description).toBe("Close the item in its pane, keeping the list open.");
-    expect(closeItem.keystrokes).toEqual(["alt-delete"]);
+    assert.equal(closeItem.name, "Close Selected Item");
+    assert.equal(closeItem.description, "Close the item in its pane, keeping the list open.");
+    assert.deepEqual(closeItem.keystrokes, ["alt-delete"]);
 
-    expect(byCommand.get("fuzzy-workspace:copy-selected-path").keystrokes).toEqual(["alt-c"]);
-    expect(byCommand.get("fuzzy-workspace:focus-selected-item").keystrokes).toEqual(["enter"]);
-    expect(byCommand.get("fuzzy-workspace:close-selected-item").group).toBe("Manage");
+    assert.deepEqual(byCommand.get("fuzzy-workspace:copy-selected-path").keystrokes, ["alt-c"]);
+    assert.deepEqual(byCommand.get("fuzzy-workspace:focus-selected-item").keystrokes, ["enter"]);
+    assert.equal(byCommand.get("fuzzy-workspace:close-selected-item").group, "Manage");
 
     // Every action explains itself with more than a restated title.
     for (const action of actions) {
-      expect(action.description).toBeTruthy();
+      assert.ok(action.description);
     }
 
     // Chrome and global commands stay out.
-    expect(byCommand.has("core:confirm")).toBe(false);
-    expect(byCommand.has("select-list:actions")).toBe(false);
-    expect(byCommand.has("fuzzy-workspace:toggle")).toBe(false);
+    assert.equal(byCommand.has("core:confirm"), false);
+    assert.equal(byCommand.has("select-list:actions"), false);
+    assert.equal(byCommand.has("fuzzy-workspace:toggle"), false);
   });
 
   it("offers the core recent actions only while recent items exist", async () => {
@@ -57,17 +59,18 @@ describe("fuzzy-workspace item actions", () => {
         .getAvailableActions()
         .some(({ command }) => command === "select-list:clear-recents");
 
-    expect(hasClear()).toBe(false);
+    assert.equal(hasClear(), false);
     await main.selectList.setRecentItemIds(["file:///selected"]);
-    expect(hasClear()).toBe(true);
-    expect(
+    assert.equal(hasClear(), true);
+    assert.equal(
       main.selectList
         .getAvailableActions()
         .find(({ command }) => command === "select-list:clear-recents").context,
-    ).toBe("dialog");
+      "dialog",
+    );
   });
 
-  it("shows the shared action palette as a flow step and runs against captured context", async () => {
+  it("shows the shared action palette as a flow step and runs against captured context", async (t) => {
     const selected = {
       uri: "file:///selected",
       title: "selected",
@@ -78,17 +81,17 @@ describe("fuzzy-workspace item actions", () => {
     await main.selectListHost.show();
     await main.selectList.update({ items: [selected] });
 
-    expect(await main.selectListHost.showActions()).toBe(true);
+    assert.equal(await main.selectListHost.showActions(), true);
 
-    expect(lumine.workspace.getModalTrail()).toEqual(["Workspace", "Actions"]);
+    assert.deepEqual(lumine.workspace.getModalTrail(), ["Workspace", "Actions"]);
     lumine.workspace.popModal();
 
-    const spy = spyOn(main, "performAction");
+    const spy = t.mock.method(main, "performAction", () => {});
     await main.selectList.runAction("fuzzy-workspace:close-selected-item");
 
-    expect(spy).toHaveBeenCalled();
-    expect(spy.calls.mostRecent().args[0]).toBe("close");
-    expect(spy.calls.mostRecent().args[1].item).toBe(selected);
-    expect(main.selectListHost.isVisible()).toBeTruthy();
+    assert.ok(spy.mock.callCount() > 0);
+    assert.equal(spy.mock.calls.at(-1).arguments[0], "close");
+    assert.equal(spy.mock.calls.at(-1).arguments[1].item, selected);
+    assert.ok(main.selectListHost.isVisible());
   });
 });

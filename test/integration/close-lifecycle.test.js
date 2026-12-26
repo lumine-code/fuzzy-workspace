@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("fuzzy-workspace close lifecycle", () => {
   let main, editor, pane, item;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     ({ mainModule: main } = await lumine.packages.activatePackage("fuzzy-workspace"));
     editor = await lumine.workspace.open();
     pane = lumine.workspace.paneForItem(editor);
@@ -15,13 +17,13 @@ describe("fuzzy-workspace close lifecycle", () => {
     await lumine.packages.deactivatePackage("fuzzy-workspace");
   });
 
-  const delayClose = () => {
+  const delayClose = (t) => {
     let release;
     const gate = new Promise((resolve) => {
       release = resolve;
     });
     const destroyItem = pane.destroyItem.bind(pane);
-    spyOn(pane, "destroyItem").and.callFake(async (target) => {
+    t.mock.method(pane, "destroyItem", async (target) => {
       await gate;
       return destroyItem(target);
     });
@@ -32,34 +34,37 @@ describe("fuzzy-workspace close lifecycle", () => {
     return { release, closing };
   };
 
-  it("closes the editor and refreshes the current list", async () => {
-    const reload = spyOn(main.selectList, "reload").and.callThrough();
+  it("closes the editor and refreshes the current list", async (t) => {
+    const reload = t.mock.method(main.selectList, "reload");
     await main.performAction("close", { item });
-    expect(editor.isDestroyed()).toBe(true);
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(main.selectList.getItems().some((entry) => entry.paneItem === editor)).toBe(false);
+    assert.equal(editor.isDestroyed(), true);
+    assert.equal(reload.mock.callCount(), 1);
+    assert.equal(
+      main.selectList.getItems().some((entry) => entry.paneItem === editor),
+      false,
+    );
   });
 
-  it("finishes an authorized close without reloading a deactivated list", async () => {
-    const reload = spyOn(main.selectList, "reload").and.callThrough();
-    const { release, closing } = delayClose();
+  it("finishes an authorized close without reloading a deactivated list", async (t) => {
+    const reload = t.mock.method(main.selectList, "reload");
+    const { release, closing } = delayClose(t);
     await lumine.packages.deactivatePackage("fuzzy-workspace");
     release();
-    expect(await closing).toBeNull();
-    expect(editor.isDestroyed()).toBe(true);
-    expect(reload).not.toHaveBeenCalled();
+    assert.equal(await closing, null);
+    assert.equal(editor.isDestroyed(), true);
+    assert.equal(reload.mock.callCount(), 0);
   });
 
-  it("does not reload a replacement package generation after an old close", async () => {
-    const { release, closing } = delayClose();
+  it("does not reload a replacement package generation after an old close", async (t) => {
+    const { release, closing } = delayClose(t);
     await lumine.packages.deactivatePackage("fuzzy-workspace");
     ({ mainModule: main } = await lumine.packages.activatePackage("fuzzy-workspace"));
     main.ensureSelectList();
     await main.selectListHost.show();
-    const reload = spyOn(main.selectList, "reload").and.callThrough();
+    const reload = t.mock.method(main.selectList, "reload");
     release();
-    expect(await closing).toBeNull();
-    expect(editor.isDestroyed()).toBe(true);
-    expect(reload).not.toHaveBeenCalled();
+    assert.equal(await closing, null);
+    assert.equal(editor.isDestroyed(), true);
+    assert.equal(reload.mock.callCount(), 0);
   });
 });
