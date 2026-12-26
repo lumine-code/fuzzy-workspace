@@ -57,10 +57,7 @@ describe("fuzzy-workspace saved file alternatives", () => {
       .find((candidate) => candidate !== pane)
       .activate();
     assert.equal((await click({ altKey: true })).status, "success");
-    assert.deepEqual(
-      choose.mock.calls.map((call) => call.arguments),
-      [[{ path: filename, pane }]],
-    );
+    assert.deepEqual(globalThis.callArgs(choose), [[{ path: filename, pane }]]);
   });
 
   it("cleans up only the retired Launcher provider and accepts a later provider", async (t) => {
@@ -81,10 +78,7 @@ describe("fuzzy-workspace saved file alternatives", () => {
     leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: next }));
     await main.performFileAction(item, "with", undefined, window);
     assert.equal(previous.mock.callCount(), 0);
-    assert.deepEqual(
-      next.mock.calls.map((call) => call.arguments),
-      [[{ path: filename, pane }]],
-    );
+    assert.deepEqual(globalThis.callArgs(next), [[{ path: filename, pane }]]);
   });
 
   for (const [serviceName, mode, method] of [
@@ -120,14 +114,8 @@ describe("fuzzy-workspace saved file alternatives", () => {
         (error) => error instanceof Error && /not available/.test(error.message),
       );
       const target = mode === "with" ? { path: filename, pane } : filename;
-      assert.deepEqual(
-        newOpen.mock.calls.map((call) => call.arguments),
-        [[target]],
-      );
-      assert.deepEqual(
-        oldOpen.mock.calls.map((call) => call.arguments),
-        [[target], [target]],
-      );
+      assert.deepEqual(globalThis.callArgs(newOpen), [[target]]);
+      assert.deepEqual(globalThis.callArgs(oldOpen), [[target], [target]]);
     });
   }
 
@@ -162,14 +150,8 @@ describe("fuzzy-workspace saved file alternatives", () => {
     await host.show();
     await list.selectItem(list.getItems().find((item) => item.paneItem === editor));
     assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
-    assert.deepEqual(
-      show.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [[filename]]);
+    assert.deepEqual(globalThis.callArgs(show), [[filename]]);
     assert.equal(workspaceOpen.mock.callCount(), 0);
   });
 
@@ -192,10 +174,7 @@ describe("fuzzy-workspace saved file alternatives", () => {
     first.dispose();
     await main.performFileAction(item, "external", undefined, window);
     assert.equal(retired.mock.callCount(), 0);
-    assert.deepEqual(
-      current.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(current), [[filename]]);
 
     second.dispose();
     const message = "The Open External service is not available.";

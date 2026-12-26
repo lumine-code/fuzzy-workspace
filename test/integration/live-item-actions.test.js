@@ -43,10 +43,7 @@ describe("Fuzzy Workspace live item actions", () => {
     await editor.saveAs(renamed);
     assert.notEqual(item.uri, editor.getURI());
     await main.selectList.runAction("fuzzy-workspace:copy-selected-path");
-    assert.deepEqual(
-      lumine.clipboard.write.mock.calls.map((call) => call.arguments),
-      [[editor.getURI()]],
-    );
+    assert.deepEqual(globalThis.callArgs(lumine.clipboard.write), [[editor.getURI()]]);
     assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [editor.getURI()]);
     assert.deepEqual(main.selectList.getRecentItemIds(), [editor.getURI()]);
   });
@@ -64,10 +61,7 @@ describe("Fuzzy Workspace live item actions", () => {
 
   it("copies an unchanged item's ordinary path", async () => {
     await main.selectList.runAction("fuzzy-workspace:copy-selected-path");
-    assert.deepEqual(
-      lumine.clipboard.write.mock.calls.map((call) => call.arguments),
-      [[editor.getURI()]],
-    );
+    assert.deepEqual(globalThis.callArgs(lumine.clipboard.write), [[editor.getURI()]]);
   });
 
   it("does not offer the old saved file when the listed editor loses its path", () => {
@@ -209,18 +203,15 @@ describe("Fuzzy Workspace live item actions", () => {
       release.resolve();
       await pending;
 
-      assert.deepEqual(
-        open.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(open), [
         [
-          [
-            editor,
-            {
-              searchAllPanes: true,
-              signal: controller.signal,
-            },
-          ],
+          editor,
+          {
+            searchAllPanes: true,
+            signal: controller.signal,
+          },
         ],
-      );
+      ]);
       assert.equal(show.mock.callCount(), 1);
       assert.equal(focus.mock.callCount(), phase === "show" ? 0 : 1);
       assert.equal(focusItem.mock.callCount(), 0);

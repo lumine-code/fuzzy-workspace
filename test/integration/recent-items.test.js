@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const os = require("os");
 
@@ -85,10 +84,9 @@ describe("fuzzy-workspace recent items", () => {
     assert.equal(status, "success");
     assert.deepEqual(main.recentlyUsed, [alpha]);
     assert.deepEqual(main.workspaceState.get("recentlyUsed", []), [alpha]);
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[item.paneItem, { searchAllPanes: true, signal }]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [
+      [item.paneItem, { searchAllPanes: true, signal }],
+    ]);
     assert.equal(workspace.paneForItem(item.paneItem), pane);
     assert.equal(pane.getActiveItem(), item.paneItem);
   });
@@ -100,9 +98,7 @@ describe("fuzzy-workspace recent items", () => {
 
     await selectList.runAction("fuzzy-workspace:copy-selected-path");
 
-    assert.ok(
-      lumine.clipboard.write.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [beta])),
-    );
+    globalThis.assertCalledWith(lumine.clipboard.write, beta);
     assert.deepEqual(main.recentlyUsed, [beta]);
   });
 
