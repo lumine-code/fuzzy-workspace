@@ -45,6 +45,38 @@ describe("fuzzy-workspace close lifecycle", () => {
     );
   });
 
+  it("releases closed items from hidden lists without building another snapshot", async (t) => {
+    const snapshot = t.mock.method(main, "listSnapshot");
+    const host = main.selectListHost;
+    host.hide();
+    await pane.destroyItem(editor);
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(snapshot.mock.callCount(), 0);
+    assert.equal(
+      main.items.some((entry) => entry.paneItem === editor),
+      false,
+    );
+    assert.equal(
+      main.selectList.getItems().some((entry) => entry.paneItem === editor),
+      false,
+    );
+    await host.show();
+    assert.equal(main.selectList.getItemCount(), 0);
+  });
+
+  it("disposes the outgoing row's live icon binding when a query replaces it", async (t) => {
+    await main.selectList.setItems([]);
+    const bind = t.mock.method(lumine.icons, "applyTo");
+    await main.selectList.setItems([item]);
+    const binding = bind.mock.calls.find((call) =>
+      main.selectList.getElement().contains(call.arguments[0]),
+    );
+    assert.ok(binding);
+    const release = t.mock.method(binding.result, "dispose");
+    await main.selectList.setQuery("does-not-exist");
+    assert.equal(release.mock.callCount(), 1);
+  });
+
   it("follows external additions and closes without losing the filtered position", async () => {
     const list = main.selectList;
     const second = lumine.workspace.buildTextEditor();
